@@ -29,14 +29,16 @@ cleared. Its memory is a journal kept outside the conversation, not a pipeline o
   by the session too; a `framing-reviewer` subagent reviews its framing; whether code
   moves to an `implementer` is decided at step 3, see `docs/specs/ticket.md`, "Scope".
   Amended 2026-11-14 again: `init` and `ticket` become one skill, `jam`, invoked as
-  `/jam`; the script moves to `skills/jam/journal.py`.)
+  `/jam`; the script moves to `skills/jam/journal.py`. Amended 2026-12-04: no
+  `implementer`; the session that plans writes the code.)
 - **Journals live outside the repository**, under `~/.jam/<repo-id>/`, so that every
   worktree of a repository sees the same journal and nothing about a ticket is committed.
   A project file is either committed (`.jam/project.md`, shared) or kept outside the
   repository (personal); a personal one may override a shared one field by field.
 - **The script owns the format, the model owns the content.** Anything with one correct
-  answer (ticket key, journal path, next stage, whether to clear first) is computed by the
-  script. Its behaviour is fixed by [`docs/specs/journal.md`](../specs/journal.md).
+  answer (ticket key, journal path, next stage, how far the base branch moved) is
+  computed by the script. Its behaviour is fixed by
+  [`docs/specs/journal.md`](../specs/journal.md).
 - **Public and in English**: README, skills, code and docs from this ADR on. Journals are
   written in the user's language. The repository
   goes public only after a secret scan of its whole history.

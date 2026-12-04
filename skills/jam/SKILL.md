@@ -18,6 +18,10 @@ lists under `project_files`; a personal file overrides the shared one, field by 
   and the issues the user agrees to at follow-up.
 - A subagent may answer as a notification, after the turn: wait for it, and never
   schedule a wake-up to check on it.
+- A decision that changes replaces the old one, never sits beside it:
+  `JOURNAL set --replace "<words of the old one>" --decision "<the new one>"`. Settling
+  a decision the code made "to settle" is not a change: it adds its `Settled:` line.
+- A long journal: `JOURNAL show --section <title>` prints only the sections you need.
 - Record a lesson at once, when it happens; by the close it would be forgotten. When
   an instruction of jam fails, has to be worked around, or serves no purpose:
   `JOURNAL set --lesson "jam: …"`. A trap met in the project's code: `JOURNAL set
@@ -58,22 +62,41 @@ start from the base branch, each in its own worktree, and stop.
 - A journal at `closed` (an archive move that failed): run `JOURNAL close` again, with
   the same options.
 - A journal: run `JOURNAL show`, say where things stand in three sentences (the goal,
-  the stage, what `Resume here` says to do next), and wait for the user's go-ahead.
-  Then read the file of the journal's stage and follow it. At `framing`, the journal
-  already exists: never run `JOURNAL init` again; a medium ticket reads
-  `stages/framing-medium.md`, which says how to resume.
+  the stage, what `Resume here` says to do next), and wait for the user's go-ahead. Then
+  read the file of the journal's stage and follow it. A merge of the base in progress
+  (`git status` says so) was started when this stage ended, or, at follow-up, right
+  before the merge: finish it as "Move on" says, then go on from there (at follow-up,
+  from that check in `stages/follow-up.md`). At `framing`, the journal already exists:
+  never run `JOURNAL init` again; a medium ticket reads `stages/framing-medium.md`,
+  which says how to resume.
 
 ## Move on
 
-At the end of a stage: run `JOURNAL next`, then `JOURNAL set --stage <next>`.
-- `clear_first=no`: read the next stage's file and follow it.
-- `clear_first=yes` (a medium ticket, before review and acceptance): write `Resume here`
-  so that a new session can start that stage from the journal alone, then ask the user
-  to run `/clear`, then `/jam`, and stop. The session that wrote the code must
-  not review it or accept it: it would judge it by what it meant to do.
+At the end of a stage, run `git fetch origin` (it fails: say so; the check then uses the
+last fetched state), then `JOURNAL next --base <the project file's Base branch>`. At the
+end of delivery, run `JOURNAL next` alone and skip the three base bullets below: a merge
+made after the push would stay local, and follow-up checks the base right before the
+merge.
+- `base_behind` above 0: the base branch moved since this branch took it. Bring it in
+  before the next stage, always by a merge, never a rebase (a merge needs no forced
+  push, and the review can see how conflicts were resolved):
+  `git merge --no-commit <base_ref>`. A fast-forward (the ticket has no commit yet)
+  ends there. Otherwise resolve the conflicts, run the project file's `Tests`, commit
+  (the user's own settings may ask for their agreement first), then
+  `JOURNAL set --log "base merged: <N> commits, <C> conflicts"`.
+- Conflicts resolved: one targeted pass on them now (`stages/review.md`, steps 1 to 4
+  and "A targeted pass"), unless the next stage is a full review (a review back from
+  acceptance or follow-up is only targeted). Next stage `delivery`: the user's
+  agreement given at acceptance does not cover these resolutions; delivery's step 1
+  asks, with what the pass found.
+- `base_behind` empty: say in one line that the base could not be compared.
+- Then `JOURNAL set --stage <next>`, and read the next stage's file and follow it.
 
 At `follow-up`, `next` answers `closed`: never set that stage; the ticket ends with
 `JOURNAL close` once the PR is merged.
 
+Never ask the user to `/clear`; they may, at any time: the journal carries the ticket.
+
 Read only the current stage's file: each one holds everything that stage needs
-(`framing.md` sends a medium ticket on to `framing-medium.md`).
+(`framing.md` sends a medium ticket on to `framing-medium.md`; a targeted pass outside
+the review stage reads `stages/review.md`).

@@ -21,9 +21,10 @@ window, no turn is left to do it.
 3. Record each decision the code made on its own:
    `JOURNAL set --decision "Decided by the code: … (to settle)"`. The user settles them
    at acceptance.
-4. Once a test passes, tick its criterion by rewriting the whole section:
-   `JOURNAL set --done-when "- [x] <criterion> · proof: <test id>"`, one line per
-   criterion.
+4. Once a test passes, tick its criterion:
+   `JOURNAL set --tick "<words of the criterion>"`. A test other than the one the
+   criterion names: rewrite the list with `JOURNAL set --done-when`, the proof
+   corrected and the box ticked.
 5. Commit on the ticket branch, in the style of the repository's recent commits. The
    user's own settings may ask for their agreement first.
 

@@ -21,18 +21,21 @@ the pull request (`docs/vision.md`, step 1). Six real small tickets have run sin
 
 The **medium** ticket, specified from what they showed, adds to that path: framing with
 several criteria, the product rules and a plan, reviewed by fresh agents before the
-user's first green light; a `/clear` before review and before acceptance; up to five
-points to check. A **sensitive** ticket is a medium one with one more review pass,
-focused on its sensitive areas. The roadmap's step 2 runs them on real tickets.
+user's first green light; up to five points to check. A **sensitive** ticket is a medium
+one with one more review pass, focused on its sensitive areas. The roadmap's step 2 runs
+them on real tickets.
 
 Three choices of the maintainer, 2026-11-14, departing from what ADR 0019 and the README
 first announced:
 
 - **The session writes the code**, as on a small ticket. No real ticket has shown a need
   for an `implementer` subagent, which would add a plan hand-over format and a stopping
-  protocol; the `/clear` before review already keeps the author's intent away from the
-  review. Whether code moves to a subagent stays an open question of the vision,
-  decided at step 3 from token use and how often the user corrected.
+  protocol: the model that writes the plan carries it out, and a hand-over loses part of
+  what it learned. The reviewer gets the ticket, the criteria, the user's decisions and
+  the diff, never the plan or the conversation, which keeps the author's intent away
+  from the review.
+  Settled on 2026-12-04: the question opens again only if the figures show the coding
+  session compacting its context.
 - **The framing has its own reviewer**, `framing-reviewer`: reviewing a plan against the
   code and reviewing a diff by running tests and mutations are two different jobs. It
   runs as three passes in parallel, one per angle, then targeted passes on what the
@@ -40,6 +43,13 @@ first announced:
 - **Acceptance stays in the conversation**, without a browser agent: browser tools differ
   from one machine to the next, and the user ran the acceptance of the small tickets
   without friction. A project that has an acceptance procedure links it.
+
+Three more, 2026-12-04, from the 127 `jam:` lessons of real tickets gathered by then, 79
+of them from one project of some fifty tickets:
+
+- **No clear before review and acceptance** (see "Moving on").
+- **The base branch is checked at every move**, by the script (see "Moving on").
+- **A green light can carry a small change** (see "acceptance").
 
 ## How the skill is built
 
@@ -57,9 +67,10 @@ So:
   does, what it writes to the journal, and when it stops. None names the next stage
   (see "Moving on"). The medium ticket's framing differs enough to live in its own
   file, `framing-medium.md`, which `framing.md` sends a medium ticket to; the other
-  stages say in a line or two what changes for a medium ticket.
+  stages say in a line or two what changes for a medium ticket. A targeted review pass
+  is described once, in `review.md`, and read from there by the stages that need one.
 - Anything with one right answer comes from `journal.py`: key, journal path, whether the
-  session is in the main worktree, stage, next stage, whether to clear first.
+  session is in the main worktree, stage, next stage, how far the base branch moved.
 - `JOURNAL` below means `python3 "${CLAUDE_PLUGIN_ROOT}/skills/jam/journal.py"`,
   written in full in each command, never through a shell variable (zsh would not split
   it);
@@ -67,10 +78,11 @@ So:
 
 ### Requires from `journal.py`
 
-One addition to the journal spec and script: `key` also prints
-`main_worktree=yes|no`, `yes` when the checkout is the repository's main worktree (its
-git dir is the common git dir). The router uses it to refuse a ticket branch checked
-out in the main worktree.
+`key` also prints `main_worktree=yes|no`, `yes` when the checkout is the repository's
+main worktree (its git dir is the common git dir). The router uses it to refuse a ticket
+branch checked out in the main worktree. `next --base` tells how far the base branch
+moved, and `set` writes `from <commit>` on a return to `code` (see "Moving on" and
+"review").
 
 ## The router: `/jam [<id> | init]`
 
@@ -105,38 +117,82 @@ The skill's argument (`$ARGUMENTS`) is `init`, a ticket id, or nothing.
      the same options;
    - a journal: `JOURNAL show`, say where things stand in three sentences (goal, stage,
      `Resume here`), and wait for the user. On the go-ahead, read the file of the
-     journal's stage.
+     journal's stage. A merge of the base in progress was started at the end of the
+     stage (or, at follow-up, right before the merge): it is finished as "Moving on"
+     says, then the session goes on from there.
 
 ### Moving on
 
-At the end of a stage: `JOURNAL next`, then `set --stage <next>`, then read that stage's
-file. A small ticket never clears (`clear_first=no`), so the session goes on. Only going
-back is named in a stage file: acceptance → code, follow-up → code. At `follow-up`,
-`next` answers `closed`: never `set --stage closed`; the ticket ends with `JOURNAL close`
-once the PR is merged.
+At the end of a stage: `git fetch origin` (a failure is said, and the check uses the
+last fetched state), then `JOURNAL next --base <Base branch>`, then
+`set --stage <next>`, then read that stage's file. At the end of delivery, `next`
+without `--base`, and no base check: a merge of the base made after the push would stay
+local, and follow-up checks the base right before the merge. Only going back is named in
+a stage file: acceptance → code, follow-up → code. At `follow-up`, `next` answers
+`closed`: never `set --stage closed`; the ticket ends with `JOURNAL close` once the PR
+is merged.
 
-**A clear** (`clear_first=yes`, before review and acceptance of a medium ticket): set
-the next stage, write `Resume here` so that a new session can start that stage from the
-journal alone, then ask the user to run `/clear`, then `/jam`, and stop. The
-router of the new session says where things stand and waits for the user's go-ahead:
-that summary lets the user check that the journal carried what the stage needs. No stop
-line is written for a clear: the stops measure green lights. What a later stage needs
-from the conversation is written down first: the decisions in the journal, the
-reviewers' answers in the ticket's reports folder (see "framing, medium" and
-"review").
+**The base branch** (`base_behind` above 0) moved since the ticket's branch took it.
+Before the next stage, the session merges it in, `git merge --no-commit <base_ref>`,
+and, unless it was a fast-forward (the ticket has no commit yet, as at the end of
+framing), resolves the conflicts, runs `Tests`, commits (the user's own settings may ask
+for agreement), and logs it with `set --log "base merged: N commits, C conflicts"`.
+Always a merge, never a rebase: a merge needs no forced push once the branch is pushed,
+and leaves a commit whose resolutions a reviewer can read (`git show --remerge-diff`).
+`--no-commit`, because a clean merge would otherwise commit on its own, past a user who
+wants to agree to each commit.
 
-Going back to code, from acceptance or from a human reviewer at follow-up, goes through
-review and acceptance again, so a medium ticket clears twice more: the session that
-made the change must not review it. That review is one targeted pass on the change
-asked, not a review of the whole diff.
+Conflicts resolved get one targeted review pass (see "review") before the next stage,
+unless that stage is a full review, whose diff holds them; a review back from acceptance
+or follow-up is only targeted, so it does not. A resolution is code no reviewer has
+seen. Before delivery, an agreement to push given at acceptance does not cover
+resolutions made after it: delivery asks, with what the pass found. A clean merge gets
+the tests only: they run the merged code. Two lessons asked for a review of files
+changed on both sides even without a conflict; this version leaves that to the tests,
+until a clean merge breaks something they missed. `base_behind` empty: the base could
+not be compared, which the session says in one line.
+
+Lessons of eighteen real tickets record the base moving during review, acceptance or
+delivery, noticed late, by chance or because the user asked, up to three times on one
+ticket; an acceptance was made on code that was not the code delivered.
+
+**No clear.** No stage asks the user to run `/clear`. Review and acceptance of a medium
+ticket used to start from an empty conversation, so that the session that wrote the code
+would not judge it by what it meant to do. The judging is done elsewhere: by the
+`reviewer`, a fresh agent that never sees the conversation, and by the user at the green
+light. On real tickets, the clear cost a resume each time, and was worked around on
+nine of them, seven by asking a fresh reviewer for a targeted pass from the same session
+("the independence lies in the agent, not in the session"); two `Resume here` written
+for a clear were wrong, one dropping the sensitive pass, the other planning past the
+clear. No lesson reports a session setting aside a valid finding of its own review; the
+two lessons on that point show sessions raising findings the reviewer had under-rated.
+What the clear protected, the sorting of the findings, is now shown to the user: a
+finding the reviewer marked blocking and the session left unfixed gets its reason
+appended to the review's report, and acceptance shows it. The user may still clear at any
+time, a long conversation being a good reason: the journal carries the ticket.
+
+Going back to code, from acceptance (a change that adds or changes a criterion, or the
+approach, see "acceptance") or from a human reviewer at follow-up, goes through review
+and acceptance again. That review is one targeted pass on the change asked, not a review
+of the whole diff.
 
 **Before handing back to the user**, the journal holds what changed in the turn: new
 decisions, and `Resume here` (one or two sentences a new session can act on) when the
 next step changed; nothing changed, nothing to write. Every stage file of the ticket
 session repeats this rule: a stale journal is the only way to lose work. It is tied to
-the end of a turn, not to the `/clear`: after a `/clear` or a closed window the model
+the end of a turn, not to a `/clear`: after a `/clear` or a closed window the model
 gets no turn, and no hook gives it one (`SessionEnd` runs a command, cannot block, and
 the model never sees it).
+
+**A decision that changes** is replaced, never written a second time beside the first:
+`set --replace "<words of the old one>" --decision "<the new one>"`. The old one stays,
+struck through. On real tickets, sessions edited the journal by hand so that the user
+would not read both versions at the green light. Settling a decision the code made "to
+settle" is not a change: it adds a `Settled:` line (see "acceptance").
+
+**A long journal**: `show --section <title>` prints only the sections a step needs. The
+largest real journals reach 41 000 characters without their log, five of them past the
+30 000 a tool shows at once.
 
 ## Stages
 
@@ -232,7 +288,8 @@ backlog: closing the ticket is the user's call.
 `init` again (it would refuse, and `--force` would erase the decisions): the router
 sends a medium one there, which starts the base tests again (they ran in the closed
 session), reads the ticket again, and goes on from the step `Resume here` names; a
-`Stop at framing` already `seen` or `explained` means the green light was given.
+`Stop at framing` already `seen` or `explained`, or `corrected` with a note ending in
+`; go-ahead given`, means the green light was given.
 
 M1. Start the project file's `Tests` on the untouched branch in the background, first,
     so that it runs during the framing: a base suite of six to twelve minutes, run in
@@ -301,7 +358,10 @@ M6. Read the base tests' result (still running: wait), handled as in step 5. The
     awaited as text, is recorded with `JOURNAL stop` (at `framing`): `seen` or
     `explained` is the go-ahead to write code; `corrected --note` is applied with
     `set`, the changed lines shown, and the green light asked again, without another
-    framing review.
+    framing review; unless the same answer gave the go-ahead with the correction
+    ("change this, then go"): the note ends with `; go-ahead given`, the correction is
+    applied, the changed lines shown, and the session goes on. On a real ticket, asking
+    again for a go-ahead already given served nothing.
 
 ### code
 
@@ -317,9 +377,10 @@ M6. Read the base tests' result (still running: wait), handled as in step 5. The
    end of the output, and agree a fix with the user.
 3. Each decision the code made on its own:
    `set --decision "Decided by the code: … (to settle)"`.
-4. When the test passes: `set --done-when` with the line ticked (`- [x]`). Commit on the
+4. When the test passes: `set --tick "<words of the criterion>"` (a test other than the
+   one the criterion names: `set --done-when` with the proof corrected). Commit on the
    ticket branch in the repository's style; the user's own settings may ask for
-   agreement. A medium ticket then moves on through a clear (see "Moving on").
+   agreement.
 
 ### review
 
@@ -330,33 +391,39 @@ M6. Read the base tests' result (still running: wait), handled as in step 5. The
    `reviewer` subagent, waited for: the session touches nothing in the worktree
    until it answers, since the reviewer may change and restore files. It is given: the
    ticket's text as `Read a ticket` prints it (or what the user gave at framing), the
-   goal, the done criterion, the diff `origin/<base>...HEAD`, the project file's `Tests`
-   command, its `Review: project checks`, and the paths under its `Links` that serve a
-   review (agent instructions, a review grid, by its path; its steps are never copied
-   in). Not the plan: it is the author's intent, and the criteria carry what the review
-   needs from it. Nothing else: on real tickets, sessions added "read the issue" or a
-   project's review steps to the brief, which the reviewer's rules exclude, and it
-   refused them; the ticket's text is now given instead.
+   goal, the done criterion, the decisions except those the code made on its own and
+   those replaced, the diff `origin/<base>...HEAD`, the project file's `Tests` command,
+   its `Review: project checks`, and the paths under its `Links` that serve a review
+   (agent instructions, a review grid, by its path; its steps are never copied in). Not
+   the plan, nor the code's own decisions: they are the author's intent, and the
+   criteria carry what the review needs from them. The user's decisions are given: on a
+   real ticket, a criterion the user had relaxed came back blocking as first written,
+   since the reviewer could not see the agreement. Nothing else: on real tickets,
+   sessions added "read the issue" or a project's review steps to the brief, which the
+   reviewer's rules exclude, and it refused them; the ticket's text is now given
+   instead.
 2. Then `git status --porcelain` again: anything listed comes from the review (a
    mutation left behind by an interrupted reviewer, files the tests wrote); it is shown
    to the user, and tracked files are restored once they agree. The reviewer's own
    check only holds if it runs to the end; this one does not depend on it.
 3. Check each finding in the code before acting on it. A finding is blocking only if it
    describes a concrete failure scenario or breaks the done criterion. Fix the blocking
-   ones, rerun the tests, commit. A blocking fix gets a targeted pass, through steps 1
-   and 2: the same brief, with the finding and the fix's diff (from the commit the
-   previous pass reviewed, its `HEAD` then, to `HEAD`) in place of the whole diff.
-   Repeat while a fix is blocking, three reviewer runs at most (`docs/vision.md`,
-   principle 7); then the user decides. On a real ticket, the fix of a blocking finding
-   changed approach and went to the PR unreviewed. The other findings, fixed or not, get
-   no second pass.
+   ones, rerun the tests, commit; one the reviewer marked blocking and the session
+   judges is not stays unfixed only with its reason, appended to the report as
+   `Left unfixed: <finding>: <why>` and shown at acceptance (see "Moving on", "No
+   clear"). Not as a decision: decisions go to the next reviewer, and this one is the
+   author's view. A blocking fix gets a targeted pass (below). Repeat while a fix is
+   blocking, three reviewer runs at most (`docs/vision.md`, principle 7); then the user
+   decides. On a real ticket, the fix of a blocking finding changed approach and went to
+   the PR unreviewed. The other findings, fixed or not, get no second pass.
 4. `set --log "review: N blocking, M other"`, once per reviewer run, the targeted pass
    included; and the reviewer's answer, as it came, saved to `<reports>/review-<run>.md`
    (`reports=` from `JOURNAL key`; the run number follows the highest already there,
-   since a new session after a `/clear` would otherwise start again at 1), its first
-   line the commit it reviewed. After a `/clear`, acceptance and follow-up find the
-   findings there; and a later targeted pass takes its diff from the last report's
-   commit.
+   since a later session would otherwise start again at 1), its first line the commit
+   it reviewed, its second the kind of pass (`Pass: full`, `change`, `fix`, `conflicts`
+   or `sensitive`), so that a resumed session knows which one it was. A later session
+   finds the findings there, and a later targeted pass on a fix takes its diff from the
+   last report's commit.
 5. A sensitive ticket gets one more reviewer run once the loop has ended (nothing
    blocking, or the user decided): the same brief, with a focus on the areas listed
    under `Sensitive` that the diff touches, their security and their data (who can read
@@ -364,11 +431,37 @@ M6. Read the base tests' result (still running: wait), handled as in step 5. The
    rows). Its blocking fixes get targeted passes as in step 3, three runs at most for
    this pass, and each run is logged and saved as in step 4.
 
-Back from acceptance or follow-up (the `Log` has an `acceptance → code` or
-`follow-up → code` line after its last `review:` line; decisions carry no time): one
-targeted pass, the finding being the change asked (the last acceptance stop's note, or
-the last decision "to settle"), the diff from the last report's commit; a sensitive
-ticket's extra pass is targeted on it too.
+**A targeted pass** is one reviewer run on one change, not on the whole diff: a blocking
+fix (step 3), a change asked at acceptance, a change asked by a human reviewer at
+follow-up, or the conflicts of a merge of the base (see "Moving on"). Steps 1 to 4, with
+the same brief, except the change (the finding, the user's request, or the merge) and
+its diff in place of the whole diff. For a fix, or a change made on the spot at
+acceptance, the ticket's own commits since the last report's commit (for a change asked
+on a return to code, see below), without what merges of the base brought
+(`git log -p --first-parent --no-merges <commit>..HEAD`): a plain diff from that commit
+would hold every ticket merged into the base meanwhile. For a merge,
+`git show --remerge-diff <merge commit>` (git 2.36+): a plain `git show` hides a
+resolution that kept one side whole, which is the one that silently drops a change. A
+sensitive ticket's extra pass is targeted on the change too, only when the change
+touches an area listed under `Sensitive`: on a real ticket, the extra pass on a change
+of style and a layout test had nothing to look at.
+
+Back from acceptance or follow-up (in `show --section Log`, the text after the time of
+the last line that enters `code` starts with `acceptance → code` or `follow-up → code`;
+decisions carry no time): the review is one targeted pass, the change being the one
+asked (from acceptance, the last acceptance stop's note; from follow-up, the last
+decision starting with `Asked by a reviewer:`). Its diff starts at the commit `set`
+wrote on that line when the ticket went back to code (`from <commit>`), not at the last
+report's: a pass on conflicts may have run in between, and its report's commit would
+leave the change out. Detection reads that line, not "after the last `review:` line",
+for the same reason.
+
+A review resumed with `review:` lines after the last `code → review` line goes on from
+its reports, the highest-numbered `review-<run>.md`, one per `review:` line: their
+`Pass:` lines say which passes ran (the main loop's, the sensitive one's), and a commit
+after the last one's `HEAD:` that fixes one of its blocking findings still waits for its
+targeted pass. A pass on conflicts at the end of code is logged before `code → review`,
+so it never counts as the review's own.
 
 ### acceptance
 
@@ -382,7 +475,8 @@ The message holds:
 
 - the goal and the criteria with their proofs;
 - the decisions made by the code, to settle;
-- what the review found, what was fixed, what was left, from the saved reports;
+- what the review found, what was fixed, what was left, from the saved reports, with
+  each `Left unfixed:` line and its reason;
 - if the change is visible: at most three points to check (five for a medium ticket),
   and how to see them (the project file's `Run` command, a page, a command); when the
     project file's `Links` names an acceptance procedure, it is followed to prepare them;
@@ -393,18 +487,40 @@ The answer is recorded with `JOURNAL stop`:
 
 - accepted as is: `stop seen` (or `explained` after an explanation); that is the green
   light;
-- changed, or accepted with something to add: `stop corrected --note "…"`, then back
-  to code (`set --stage code`); the flow
-  comes back here with a new message and a new stop.
+- a change no criterion has to name (a fix, a wording, a detail of the look, a small
+  addition): `stop corrected --note "…"`, the note ending with `; green light given`
+  when the same answer gave it for after the change ("fix it, then deliver"), so that a
+  resumed session knows. The change is made here: the test first when it changes a
+  behaviour, the code, `Tests`, a commit, then one targeted pass (see "review"). The
+  session shows the changed lines and the pass's result. Green light given and the
+  pass's first run found nothing blocking: that answer is the green light, and the
+  session moves on, saying so. Otherwise, a blocking finding included even once fixed,
+  it asks again, and records the new answer the same way;
+- a change that adds or changes a criterion, or changes the approach: the `corrected`
+  stop, then back to code (`set --stage code`, which logs the commit the targeted review
+  will start from); the flow comes back here, through review, with a new message and a
+  new stop.
 
-Each decision to settle gets one line, since `Decisions` only grows:
+Why: on real tickets, a correction of one line, or of seven lines of style, sent the
+ticket to code, review and a new acceptance; green lights given in advance ("fix it,
+run it again, then deliver") had no way through, and sessions recorded a stop the user
+never saw, or asked twice for a decision already taken. Over fifteen lessons said so.
+
+Each decision to settle gets one more line, which keeps what the code chose beside what
+the user made of it:
 `set --decision "Settled: <decision> → kept"` or `→ changed: …`.
 
 ### delivery
 
 1. Ask the user once, for the push and, if there is none yet, the PR: two separate
    agreements were asked on a real ticket, for one decision. jam sets no permission
-   rule: the skill itself asks.
+   rule: the skill itself asks. An answer at acceptance, seen in the same conversation,
+   that already agreed to them ("then deliver", "then push and open the PR") is that
+   agreement: on real tickets, asking again served nothing. Conflicts with the base
+   resolved since (see "Moving on") are not covered: delivery asks, with what the pass
+   on them found. A session resumed since asks too: the journal's note says a green
+   light was given, not what it covered. The user's own settings may still ask before
+   each push.
 2. Push the branch: `git push -u origin <branch>`. No PR yet: open it with the project
    file's `Open a PR` command, adding a title and a body (`--title` and `--body-file -`
    reading stdin for `gh`, `--title` and `--description` for `glab`; never a body file
@@ -422,17 +538,26 @@ Each decision to settle gets one line, since `Decisions` only grows:
   to the user when they finish (no check reported yet: again a minute later). On two
   real tickets the user was the one who saw the CI fail, ten to twenty minutes after
   the PR. On resume or when asked: the checks again. A failing check is fixed on the
-  branch, pushed with the user's agreement, and watched again.
-- A human reviewer asks for a change: `set --decision` with the request, to settle, then
-  `set --stage code`; the flow comes back through review, acceptance and delivery, which
-  then only pushes.
-- Once the PR can be merged (checks green, required approvals given), the session
-  offers to merge, in one question, the way the
-  project merges (its instructions, else the forge CLI's merge command with the method
-  its recent PRs used); the user merges or agrees. On five real tickets out of six, the
-  user asked the session to merge. Once merged, before closing, one pass on the
-  journal:
-  - tick each box of `Done when` whose proof holds now (`set --done-when`); one that
+  branch, pushed with the user's agreement, and watched again. A project with no checks
+  to watch (no forge, no CI) skips this in one line: on a project without a forge, this
+  step was noted useless on nine tickets. The session sees it from the repository;
+  no field in the project file says it.
+- A human reviewer asks for a change:
+  `set --decision "Asked by a reviewer: …"`, then `set --stage code`; the flow comes
+  back through review, acceptance and delivery, which then only pushes. The prefix tells
+  the request from the decisions the code adds meanwhile; it is not "to settle", since
+  the change answers it.
+- Once the PR can be merged (checks green, required approvals given), the session offers
+  to merge, in one question, the way the project merges (its instructions, else the
+  forge CLI's merge command with the method its recent PRs used); the user merges or
+  agrees. On five real tickets out of six, the user asked the session to merge. Right
+  before the merge: `git fetch origin` and `JOURNAL next --base <base>`; the base moved:
+  it is brought in as "Moving on" says, pushed with the user's agreement (showing them
+  what a pass on conflicts found), the checks are watched again, and the base checked
+  again, until it has not moved. On real tickets, the base received other tickets
+  between the last green suite and the merge, and the merged result had never run. Once
+  merged, before closing, one pass on the journal:
+  - tick each box of `Done when` whose proof holds now (`set --tick`); one that
     cannot be ticked is said to the user; if they decide to close anyway, its reason
     goes in with `set --decision`, then, at the close below,
     `--force --pending "<the box>"`;
@@ -500,10 +625,7 @@ Each decision to settle gets one line, since `Decisions` only grows:
   them. Each finding says whether it was proved by running something or deduced, and
   the answer ends with the tests and mutations run and the last `git status`.
 - `model: opus`, `effort: xhigh`: review is where judgment is needed (`docs/vision.md`,
-  principle 10). The alias follows the latest Opus; a subagent that applies a plan,
-  such as the future `implementer`, gets `effort: medium`, with one rule: when the plan
-  does not fit the code, it stops and reports what it found, instead of forcing its way
-  (weakening a test, adding a workaround, changing the plan silently).
+  principle 10). The alias follows the latest Opus.
 - It returns a list of findings, each with file and line, the failure scenario or the
   broken criterion, and `blocking` or `other`; or says there is none. No style remarks
   the linter already covers.
@@ -547,7 +669,7 @@ Each decision to settle gets one line, since `Decisions` only grows:
 ## Out of scope for this version
 
 - The large ticket; the level above the ticket.
-- An `implementer` subagent and a browser acceptance agent (see "Scope").
+- An `implementer` subagent (settled, see "Scope") and a browser acceptance agent.
 - Copying decisions to the ticket in the tracker (the PR carries them).
 - Reading past lessons at framing.
 - Reviewing someone else's PR; a PR closed without merge.
@@ -566,6 +688,12 @@ On a real repository with a project file:
   lesson, and one stop line;
 - after the merge, `close` archives the journal;
 - a real medium ticket and a real sensitive one go through the framing review and the
-  first green light, code, a `/clear`, review (with the extra pass for the sensitive
-  one), a `/clear`, acceptance and delivery, each `/clear` followed by `/jam`
-  resuming at the right stage from the journal alone.
+  first green light, code, review (with the extra pass for the sensitive one),
+  acceptance and delivery, with no `/clear` asked; a `/clear` or a closed window at any
+  point, followed by `/jam`, resumes at the right stage from the journal alone;
+- on a ticket whose base branch moves before acceptance, `next` shows it, the base is
+  brought in and tested before the acceptance, and a conflict resolved gets a targeted
+  pass;
+- a small change asked at acceptance together with the go-ahead ("fix it, then
+  deliver") is made, reviewed by one targeted pass, and delivered without a new
+  question.

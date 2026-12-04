@@ -55,7 +55,7 @@ returns when a real ticket shows the need. The first version stays in git histor
 
 ## Steps
 
-1. **Prerequisites**: `git` 2.31+, `python3` 3.9+, a git repository. A project file
+1. **Prerequisites**: `git` 2.36+, `python3` 3.9+, a git repository. A project file
    already exists: the run updates the fields it detects, keeps everything else
    (`Review: project checks`, `Stage command`, lines added by hand), and the
    confirmation shows what changes.

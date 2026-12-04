@@ -81,20 +81,21 @@ A **medium** ticket, the usual case, goes through six stages:
 2. **Code.** The session writes the tests first, checks that they fail, then writes the
    code, step by step along the plan; when the plan does not fit the code, it stops and
    asks you. It lists the decisions the code made on its own; you settle them.
-3. **Review.** The session updates the journal and asks you to run `/clear`, then
-   `/jam`. The session that wrote the code would judge it by what it meant to do; a
-   fresh one can only judge it by the ticket. A fresh agent reviews the diff against the
-   ticket and the criteria, and each finding is checked in the code before it is fixed. A
-   finding is blocking only if it describes a concrete failure scenario or breaks a done
-   criterion. The
-   loop stops when a pass finds nothing blocking, after three rounds at most (a starting
-   value, to be tuned on real tickets); then you decide.
-4. **Acceptance.** `/clear` and `/jam` again. If the change is visible, you get
-   at most five points to check and how to see them, prepared with your project's
-   acceptance procedure if you link one in the project file. You give the second green
-   light. A change you ask for goes back to the code, then through a targeted review
-   and acceptance again, each after a `/clear`.
-5. **Delivery.** The session pushes and opens the pull request, asking you first.
+3. **Review.** A fresh agent reviews the diff against the ticket, the criteria and your
+   decisions. It never sees the conversation or the plan, so it judges the code by the
+   ticket, not by what the session meant to do. Each finding is checked in the code
+   before it is fixed. A finding is blocking only if it describes a concrete failure
+   scenario or breaks a done criterion; one the session leaves unfixed is shown to you,
+   with why. The loop stops when a pass finds nothing blocking, after three rounds at
+   most (a starting value, to be tuned on real tickets); then you decide.
+4. **Acceptance.** If the change is visible, you get at most five points to check and
+   how to see them, prepared with your project's acceptance procedure if you link one
+   in the project file. You give the second green light. A small change you ask for is
+   made right away, reviewed by a fresh agent, and shown to you; if your answer said
+   "fix it, then deliver", that was your green light. A larger change goes back to the
+   code, then through review and acceptance again.
+5. **Delivery.** The session pushes and opens the pull request, asking you first,
+   unless your answer at acceptance already agreed to it.
 6. **Follow-up.** The session watches CI and tells you its result. A comment from a
    human reviewer on the pull request sends the ticket back to the code. Once the pull
    request can be merged (CI green, required approvals given), the session offers to
@@ -107,10 +108,19 @@ A **medium** ticket, the usual case, goes through six stages:
    agreement creates the issues. Then the journal is archived and, with your agreement,
    the session removes the working copy.
 
+Before each stage up to delivery, and right before the merge, the session checks whether
+your base branch moved since the ticket's branch took it. If it did, the session brings
+it in and, once the ticket has code, runs the tests again, and a fresh agent reviews any
+conflict it resolved. A conflict resolved after your second green light is shown to you
+before the push.
+
+You never have to clear the conversation: the journal carries the ticket, so you can
+`/clear` whenever the conversation gets long, then `/jam` to go on.
+
 A **small** ticket gets three lines of framing (goal, done criterion, test). The session
 writes the test, then the code itself; one quick review pass follows (and a targeted
-one after a blocking fix); there is no `/clear`; you check the change if it is visible,
-and give one green light before the pull request.
+one after a blocking fix); you check the change if it is visible, and give one green
+light before the pull request.
 
 A **large** ticket is not available yet.
 
@@ -126,19 +136,16 @@ confirm. During framing it asks one question: semicolon or comma as separator? Y
 semicolon. The done criteria name two tests. The framing review finds a gap (cancelled
 movements), which you settle; first green light. The session writes both tests, sees
 them fail, writes the export, and notes one decision it made alone: an empty month gives
-a file with only the header. You accept it. `/clear`, `/jam`: the review finds
-nothing blocking. `/clear`, `/jam`: you get three points to check, with the page
-to open; second green light. The session asks before pushing, opens the pull request and
-watches CI, then offers to merge; you agree; the session writes one lesson, and the
-journal is archived.
+a file with only the header. You accept it. The review finds nothing blocking. You get
+three points to check, with the page to open; second green light. The session asks
+before pushing, opens the pull request and watches CI, then offers to merge; you agree;
+the session writes one lesson, and the journal is archived.
 
 ### What jam asks of you
 
 On a medium ticket: confirm the size, frame it with the session, settle the decisions the
-code made, run `/clear` twice (twice more for each change asked at acceptance or by a
-human reviewer), give two green lights, decide when a loop reaches three
-rounds, agree to the push and the pull request, to the merge, and to the issues opened
-for what remains.
+code made, give two green lights, decide when a loop reaches three rounds, agree to the
+push and the pull request, to the merge, and to the issues opened for what remains.
 
 At each pause, jam notes whether you accepted, corrected, or asked for an explanation. How
 often you had to correct its work shows how well the workflow serves you.
@@ -177,7 +184,7 @@ In Claude Code:
 marketplace are not automatic: update from `/plugin`. Then, in a repository:
 `/jam`.
 
-Requirements: `git` 2.31 or later, `python3` 3.9 or later, and a CLI for your forge
+Requirements: `git` 2.36 or later, `python3` 3.9 or later, and a CLI for your forge
 (`gh` or `glab`) so that jam can read tickets, open pull requests and see when they are
 merged. Jira and Linear have not been tried yet.
 

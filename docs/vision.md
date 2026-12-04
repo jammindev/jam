@@ -33,22 +33,24 @@ bugs and support, specifications.
 4. **The journal is the only state.** Outside the repository, written through a script,
    never by hand. Any session resumes from it, after `/clear`, a compaction or a week.
 5. **A script for anything with one right answer**: which ticket, where its journal is,
-   which stage is next, whether to clear first. The model writes the content.
+   which stage is next, whether the base branch moved. The model writes the content.
 6. **The developer decides; agents do and check.** Product decisions are made with the
    developer during framing, as short multiple-choice questions. Decisions the code made
    on its own are listed for the developer to settle. Nothing leaves the machine (push,
    pull request) without the developer's agreement, and the merge is theirs.
-7. **Whoever writes does not review.** Reviews are done by a fresh agent, with a clear
-   stopping rule: no blocking finding, three rounds at most. And the session that wrote
-   the code of a medium ticket clears its conversation before review and acceptance: it
-   would judge the code by what it meant to do, not by the ticket.
+7. **Whoever writes does not review.** Reviews are done by a fresh agent, which gets the
+   ticket, the criteria, the developer's decisions and the diff, never the conversation
+   or the plan, with a clear stopping rule: no blocking finding, three rounds at most.
+   The independence lies in that agent and in the developer's green light, not in a new
+   session: the session that wrote the code runs its review and presents it, and a
+   blocking finding it leaves unfixed is shown to the developer, with why.
 8. **Tests come from the request**, before the code, each done criterion naming its test,
    or a check at acceptance for what no test shows at a fair cost.
 9. **Process in proportion.** The ticket's size, decided at the start, sets the amount
    of framing, review and acceptance.
-10. **Spend effort where it matters**: subagents run on Opus, at `xhigh` effort where
-    they must think (plan, review), at `medium` where they apply a plan (code); and a
-    short context.
+10. **Spend effort where it matters**: subagents run on Opus, at `xhigh` effort, since
+    they review; the session that plans also writes the code, without handing it over;
+    and a short context.
 11. **Link, never copy.** The project's conventions stay in `CLAUDE.md`, tool configs
     and forge templates; jam points to them. A lesson that deserves to last is moved
     there, with the developer's agreement.
@@ -63,8 +65,8 @@ Many tools can resume a conversation. jam aims at three things together:
    subject, such as a milestone or a project in the tracker (billing, for instance), and
    a decision made in one ticket binds the others. A ticket session should start with
    the context of its subject and the decisions already made there, and add its own.
-2. **Context handled on purpose**: what each agent receives, when the conversation is
-   cleared, which model does what.
+2. **Context handled on purpose**: what each agent receives, what the journal keeps so
+   that the conversation can be cleared at any time, which model does what.
 3. **Resuming by opening a session**: no re-explaining, no lost decision.
 
 The first release covers the third and part of the second. The level above the ticket
@@ -101,7 +103,7 @@ the others.
 |---|---|---|
 | 1. Skeleton | journal script, `init`, `ticket`, the reviewer subagent, the hook, README, CI; sizes small and medium; then the repository goes public after a secret scan of its history | `init` fills the project file of a real repository without manual correction up to its first ticket, and a first small real ticket reaches its green light before the pull request |
 | 2. Real tickets | three tickets on a real personal project: one small, two medium, one of them sensitive; frictions noted in the lessons; for each, how often the developer corrected, review rounds, token use per subagent | the three pull requests are merged and their lessons written |
-| 3. Corrections | only what step 2 showed: the level above the ticket as soon as two tickets of one subject need it; the large size; whether plan and test plan stay merged, and whether code moves to an implementer subagent | every addition answers a friction seen in step 2 |
+| 3. Corrections | only what step 2 showed: the level above the ticket as soon as two tickets of one subject need it; the large size; whether plan and test plan stay merged | every addition answers a friction seen in step 2 |
 | 4. A team repository | installed in personal mode on a team repository with another forge and tracker; three tickets, next to the team's own tooling, without replacing it | installing needed changes to the project file only, none to the plugin |
 | 5. The other branches | bug and support, specification, product rules drawn from the journals; then, if wanted, other agent tools | not before step 4 is passed |
 
@@ -119,8 +121,6 @@ developer's agreement.
 ## Open questions
 
 - Whether plan and test plan stay one document for medium tickets (decided at step 3).
-- Whether code is written by a subagent or by the ticket session itself (decided at
-  step 3, from token use and how often the developer corrected).
 - The three-round ceiling on review loops: a starting value, to tune on real tickets.
 - A lighter mode by ticket weight: lower effort for the subagents of a small ticket
   (a review at `high` rather than `xhigh`), decided from the token use and correction

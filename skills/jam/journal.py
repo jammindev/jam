@@ -2,8 +2,8 @@
 """The ticket journal: a ticket's memory outside the conversation.
 
 The model writes the content; this script owns the format and computes everything
-that has exactly one correct answer (ticket key, journal path, next stage, whether
-to clear the conversation first). Behaviour is specified in docs/specs/journal.md.
+that has exactly one correct answer (ticket key, journal path, next stage, how far
+the base branch has moved). Behaviour is specified in docs/specs/journal.md.
 Python 3.9+, standard library only.
 """
 
@@ -27,12 +27,9 @@ PR_TIMEOUT = 20
 RESUME_MAX_LINES = 30
 NONE = "(none)"
 
-# Declared once: adding a stage only changes this table. The flag says whether the
-# conversation is cleared before entering the stage, so that review and acceptance
-# judge the work by the ticket, not by what the coding session meant to do.
-STAGES = [("framing", False), ("code", False), ("review", True),
-          ("acceptance", True), ("delivery", False), ("follow-up", False)]
-STAGE_NAMES = [name for name, _ in STAGES]
+# Declared once: adding a stage only changes this list. No stage clears the
+# conversation: a fresh reviewer and the user judge the work, not a new session.
+STAGE_NAMES = ["framing", "code", "review", "acceptance", "delivery", "follow-up"]
 CLOSED = "closed"
 
 FIELDS = ["Stage", "Size", "Sensitive", "Branch", "Worktree", "PR", "Updated"]
@@ -49,6 +46,9 @@ FIELD_LINE = re.compile(r"^- \*\*(.+?)\*\*: ?(.*)$")
 STOP_IMITATION = re.compile(r"^stop at \S+.*:\s*(seen|corrected|explained)\b", re.IGNORECASE)
 STOP_LINE = re.compile(r"^Stop at \S+(?: \([^()]*\))?: (seen|corrected|explained)(, .*)?$")
 UNTICKED = re.compile(r"^\s*- \[ \]")
+BOX = re.compile(r"^(\s*- \[)[ xX](\])")
+# A replaced decision stays in the journal, for the history, struck through.
+REPLACED = re.compile(r"^~~.*~~ \(replaced\)$")
 
 
 class JamError(Exception):
@@ -211,12 +211,12 @@ class Journal:
         return cls(head.group(1), head.group(2), fields,
                    {name: "\n".join(body).strip("\n") for name, body in sections.items()})
 
-    def render(self):
+    def render(self, skip=()):
         out = [f"# {self.key} · {self.title}", ""]
         out += [f"- **{name}**: {self.fields.get(name, NONE)}" for name in FIELDS]
         for name in SECTIONS:
-            if name == "Stats" and not self.sections[name]:
-                continue  # never rendered empty: an active journal has no stats
+            if name in skip or (name == "Stats" and not self.sections[name]):
+                continue  # Stats is never rendered empty: an active journal has none
             out += ["", f"## {name}"] + ([self.sections[name]] if self.sections[name] else [])
         return "\n".join(out) + "\n"
 
@@ -289,6 +289,49 @@ def decision(value):
 
 def plural(count, word):
     return f"+{count} {word}" + ("" if count == 1 else "s")
+
+
+def only_match(candidates, words, what):
+    """The index of the one candidate line holding `words`, ignoring case.
+
+    Words, not a number: the model names a line by what it says, and cannot miscount.
+    When several lines hold them, the one holding them as whole words wins, so that
+    "C1" names criterion C1, not C10."""
+    hits = [(index, line) for index, line in candidates if words.casefold() in line.casefold()]
+    if len(hits) > 1:
+        whole = re.compile(rf"(?<!\w){re.escape(words)}(?!\w)", re.IGNORECASE)
+        if len([line for _, line in hits if whole.search(line)]) == 1:
+            hits = [(index, line) for index, line in hits if whole.search(line)]
+    if len(hits) != 1:
+        # One line per candidate, indented two spaces more than written and cut short:
+        # a long journal would otherwise answer with kilobytes.
+        listed = "".join(f"\n  {cut(line.rstrip())}" for _, line in hits)
+        raise JamError(f"{len(hits)} {what} hold {words!r}: give words found in exactly one"
+                       + listed)
+    return hits[0][0]
+
+
+def cut(text, width=120):
+    return text if len(text) <= width else text[:width - 1] + "…"
+
+
+def tick(journal, words):
+    """Tick one box of Done when, so that no other line has to be written again."""
+    lines = journal.sections["Done when"].splitlines()
+    boxes = [(index, line) for index, line in enumerate(lines) if BOX.match(line)]
+    index = only_match(boxes, words, "boxes of Done when")
+    lines[index] = BOX.sub(r"\1x\2", lines[index], count=1)
+    journal.sections["Done when"] = "\n".join(lines)
+
+
+def strike(journal, words):
+    """Mark one current decision replaced; stops stay, since the figures count them."""
+    lines = journal.sections["Decisions"].splitlines()
+    current = [(index, line) for index, line in enumerate(lines) if line.startswith("- ")
+               and not STOP_LINE.match(line[2:]) and not REPLACED.match(line[2:])]
+    index = only_match(current, words, "current decisions (stops and replaced ones aside)")
+    lines[index] = f"- ~~{lines[index][2:]}~~ (replaced)"
+    journal.sections["Decisions"] = "\n".join(lines)
 
 
 # --- commands ----------------------------------------------------------------
@@ -364,7 +407,15 @@ def cmd_init(ctx, args):
 
 
 def cmd_show(ctx, args):
-    sys.stdout.write(load(ctx.journal(ctx.resolve_key(args.key))).render())
+    journal = load(ctx.journal(ctx.resolve_key(args.key)))
+    if args.section:
+        # A long journal outgrows what a tool shows at once: a stage reads what it needs.
+        parts = [f"## {name}" + (f"\n{journal.sections[name]}" if journal.sections[name] else "")
+                 for name in args.section]
+        sys.stdout.write("\n\n".join(parts) + "\n")
+    else:
+        # The log serves the figures and a few rules about history, not the work.
+        sys.stdout.write(journal.render(skip={"Log"}))
 
 
 def cmd_set(ctx, args):
@@ -381,9 +432,17 @@ def cmd_set(ctx, args):
     decisions = [decision(value) for value in args.decision]
     lessons = [one_line(value, "lesson") for value in args.lesson]
     logs = [one_line(value, "log") for value in args.log]
+    ticks = [one_line(value, "tick") for value in args.tick]
+    replace = one_line(args.replace, "replace") if args.replace is not None else None
+    if ticks and "Done when" in sections:
+        raise JamError("--tick and --done-when cannot be combined: tick, or rewrite the list")
+    if replace is not None and len(decisions) != 1:
+        raise JamError("--replace needs exactly one --decision: the one that replaces it")
 
     key = ctx.resolve_key(args.key)
     journal = load(ctx.journal(key))
+    # A call from main with --key keeps the ticket's branch, and names no commit.
+    here = ctx.branch_key() == key
     old_stage, old_resume = journal.fields["Stage"], journal.sections["Resume here"]
     stage_changed = args.stage is not None and args.stage != old_stage
     if stage_changed:
@@ -394,11 +453,15 @@ def cmd_set(ctx, args):
     if title is not None:
         journal.title = title
     journal.sections.update(sections)
+    for words in ticks:
+        tick(journal, words)
+    if replace is not None:  # struck before the new one is appended, which may hold the words
+        strike(journal, replace)
     for text in decisions:
         journal.append("Decisions", text)
     for text in lessons:
         journal.append("Lessons", text)
-    if ctx.branch_key() == key:  # a call from main with --key keeps the ticket's branch
+    if here:
         journal.fields["Branch"], journal.fields["Worktree"] = ctx.branch, ctx.toplevel
     journal.fields["Updated"] = now()
 
@@ -406,6 +469,12 @@ def cmd_set(ctx, args):
     if stage_changed:
         suffix = f" ({plural(len(decisions), 'decision')})" if decisions else ""
         parts.append(f"{old_stage} → {args.stage}{suffix}")
+        # Back to code from acceptance or follow-up: the commit the change starts from,
+        # where its targeted review starts, whatever passes run in between.
+        head = here and args.stage == "code" and old_stage in ("acceptance", "follow-up") \
+            and git(ctx.toplevel, "rev-parse", "--short", "HEAD")
+        if head:
+            parts.append(f"from {head}")
     elif decisions:
         parts.append(plural(len(decisions), "decision"))
     if pr is not None:
@@ -436,19 +505,37 @@ def cmd_stop(ctx, args):
     write_atomic(ctx.journal(key), journal.render())
 
 
+def base_behind(ctx, key, base):
+    """The ref compared and how many of its commits this ticket's branch lacks.
+
+    Both empty when unknown.
+
+    The ref is the one the last `git fetch` left: the script never reaches the
+    network, the skill fetches first."""
+    if not base or ctx.branch_key() != key:
+        return "", ""
+    base = base[len("origin/"):] if base.startswith("origin/") else base
+    for ref, name in ((f"refs/remotes/origin/{base}", f"origin/{base}"),
+                      (f"refs/heads/{base}", base)):
+        if git(ctx.toplevel, "rev-parse", "--verify", "--quiet", ref):
+            count = git(ctx.toplevel, "rev-list", "--count", f"HEAD..{ref}")
+            return (name, count) if count else ("", "")
+    return "", ""
+
+
 def cmd_next(ctx, args):
-    journal = load(ctx.journal(ctx.resolve_key(args.key)))
+    key = ctx.resolve_key(args.key)
+    journal = load(ctx.journal(key))
     current = journal.fields["Stage"]
     if current not in STAGE_NAMES:
         raise JamError(f"unknown stage {current!r}")
     index = STAGE_NAMES.index(current)
-    if index + 1 == len(STAGES):
-        print(f"current={current}\nnext={CLOSED}\nclear_first=no\n"
-              "hint=run close once the PR is merged")
-        return
-    name, clear = STAGES[index + 1]
-    clear = clear and journal.fields.get("Size") != "small"
-    print(f"current={current}\nnext={name}\nclear_first={'yes' if clear else 'no'}")
+    last = index + 1 == len(STAGE_NAMES)
+    ref, behind = base_behind(ctx, key, args.base)
+    print(f"current={current}\nnext={CLOSED if last else STAGE_NAMES[index + 1]}\n"
+          f"base_ref={ref}\nbase_behind={behind}")
+    if last:
+        print("hint=run close once the PR is merged")
 
 
 def is_routine_stop(text):
@@ -464,7 +551,8 @@ def cmd_resume(ctx, args):
     status = f"Stage: {journal.fields['Stage']} · Size: {journal.fields['Size']}"
     if journal.fields.get("PR", NONE) != NONE:
         status += f" · PR: {journal.fields['PR']}"
-    decisions = [d for d in journal.items("Decisions") if not is_routine_stop(d)][-3:]
+    decisions = [d for d in journal.items("Decisions")
+                 if not is_routine_stop(d) and not REPLACED.match(d)][-3:]
     head = [f"# {journal.key} · {journal.title}", status,
             f"Goal: {journal.first_line('Goal')}"]
     if decisions:
@@ -548,7 +636,7 @@ def cmd_close(ctx, args):
         if unticked:
             raise JamError("the done criterion has unticked boxes: " + "; ".join(unticked)
                            + ". Before closing: tick each box whose proof holds "
-                           "(set --done-when), record the decisions since delivery and "
+                           "(set --tick), record the decisions since delivery and "
                            "the lessons; or close --force if the user decides so")
     day = f"{datetime.now():%Y-%m-%d}"
     journal.fields["Stage"] = CLOSED
@@ -1049,8 +1137,11 @@ def build_parser():
     common.add_argument("--cwd", default=".")
     parser = argparse.ArgumentParser(prog="journal.py", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("show", "next", "resume", "list", "stats"):
+    for name in ("resume", "list", "stats"):
         sub.add_parser(name, parents=[common])
+    sub.add_parser("show", parents=[common]).add_argument(
+        "--section", action="append", default=[], choices=SECTIONS)
+    sub.add_parser("next", parents=[common]).add_argument("--base")
     key = sub.add_parser("key", parents=[common])
     key.add_argument("--branch")
     key.add_argument("--pattern")
@@ -1067,7 +1158,8 @@ def build_parser():
         set_.add_argument(option)
     set_.add_argument("--size", choices=SIZES)
     set_.add_argument("--sensitive", choices=YES_NO)
-    for option in ("--decision", "--lesson", "--log"):
+    set_.add_argument("--replace")
+    for option in ("--decision", "--lesson", "--log", "--tick"):
         set_.add_argument(option, action="append", default=[])
     stop = sub.add_parser("stop", parents=[common])
     stop.add_argument("verdict", choices=VERDICTS)
@@ -1097,7 +1189,9 @@ def main(argv=None):
         globals()[f"cmd_{args.command}"](ctx, args)
     except (JamError, OSError) as exc:
         suffix = "; nothing was written" if args.command in WRITES else ""
-        print(f"jam: {exc}{suffix}", file=sys.stderr)
+        # The reason comes first, even when the message lists lines after it.
+        head, _, rest = str(exc).partition("\n")
+        print(f"jam: {head}{suffix}" + (f"\n{rest}" if rest else ""), file=sys.stderr)
         return 1
     return 0
 

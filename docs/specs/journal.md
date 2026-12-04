@@ -9,8 +9,8 @@ lasts days and spans several sessions, sometimes several worktrees. The journal 
 ticket's memory outside the conversation: goal, plan, decisions, and what to do next.
 
 Anything that has exactly one correct answer is computed by the script: which ticket
-this is, where its journal lives, which stage follows, whether to clear the conversation
-first. The model writes the content; the script owns the format.
+this is, where its journal lives, which stage follows, how far the base branch has moved.
+The model writes the content; the script owns the format.
 
 ## Constraints
 
@@ -32,7 +32,7 @@ first. The model writes the content; the script owns the format.
 - **Ticket**: the unit of work, usually an issue in the tracker. Its **key** names its journal.
 - **Stage**: where the ticket stands (table below).
 - **Stop**: a green light, a moment where the session waits for the user's agreement.
-  The user's answer is recorded with `stop`. A request to run `/clear` is not a stop.
+  The user's answer is recorded with `stop`.
 - **Project file**: Markdown file describing the project for the model and the script.
 
 ## Where things live
@@ -150,23 +150,14 @@ start with `.`.
 
 ## Stages
 
-Declared once, as data. Adding a stage must only change this table.
+Declared once, as data. Adding a stage must only change this list, in order:
+`framing`, `code`, `review`, `acceptance`, `delivery`, `follow-up`. Then `closed`, only
+reachable with `close`.
 
-| Stage | Clear the conversation first |
-|---|---|
-| `framing` | no |
-| `code` | no |
-| `review` | yes |
-| `acceptance` | yes |
-| `delivery` | no |
-| `follow-up` | no |
-| `closed` | only reachable with `close` |
-
-Review and acceptance start from an empty conversation because the session that wrote
-the code judges it by what it meant to do; a new session can only judge it by the ticket.
-
-For a ticket of `Size: small`, `next` always answers `clear_first=no`: the small-ticket
-flow has no clear.
+No stage requires clearing the conversation. Review and acceptance used to start from an
+empty one, so that the session that wrote the code would not judge it; the judging is
+done by a fresh reviewer and by the user, and the clear only cost a resume (see the
+ticket spec, "Moving on").
 
 ## Journal format
 
@@ -196,6 +187,7 @@ The warehouse manager downloads the month's stock movements to check them.
 
 ## Decisions
 - Stop at framing (green light): corrected, leave cancelled movements out
+- ~~Comma separator: the default of the CSV library.~~ (replaced)
 - Semicolon separator: the file opens in French-locale Excel.
 - Each line keeps the movement's reason as entered.
 - Decided by the code: an empty month gives a header-only file (to settle)
@@ -216,6 +208,8 @@ Run the code review on the branch, then check each finding in the code before fi
 - The first line is `# <KEY> · <title>`.
 - `Updated` and log timestamps are local time, `YYYY-MM-DD HH:MM`.
 - `Decisions` and `Log` are chronological: new lines are appended.
+- A decision replaced with `set --replace` reads `~~<decision>~~ (replaced)`: it stays,
+  for the history, and nothing reads it as current.
 - `Size` is `small` or `medium`; `large` comes with its workflow. `Sensitive` is `yes` or `no`.
 - The parser recognizes only the section titles above, plus `## Stats`, as `## Title` at
   the start of a line. Anything else is content.
@@ -230,7 +224,8 @@ Run the code review on the branch, then check each finding in the code before fi
 They apply to every command that writes, and are checked before anything is written.
 
 - **One-line values** (`--title`, `--decision`, `--lesson`, `--log`, `--pending`,
-  `--note`, `--about`, `--pr`): any run of whitespace, line breaks included, becomes one space.
+  `--note`, `--about`, `--pr`, `--tick`, `--replace`): any run of whitespace, line
+  breaks included, becomes one space.
 - **Multi-line values** (`--goal`, `--done-when`, `--plan`, `--resume`): line breaks are
   kept; a line whose first non-space character is `#` is refused, because it could read
   as a section.
@@ -280,14 +275,38 @@ Creates the journal at `framing`, with the log line `created at framing`.
 
 ### `show`
 
-Prints the whole journal. No journal: error.
+Prints the journal without its `Log`. `--section <title>` (repeatable, a section title
+of the format) prints only those sections, each under its `## ` title, in the order
+asked. No journal: error.
+
+The log serves the figures and the few rules that read the history; the work needs the
+rest. On a real medium ticket, the whole journal (38 KB, a quarter of it log) outgrew
+the 30 000 characters a tool shows at once, and the session had to read it again from
+the file. Without the log and the `Stats` section, the largest real journals still reach
+41 000 characters, five of them above 30 000, their decisions alone up to 20 KB: a stage
+reads the sections it needs.
 
 ### `set`
 
 Options: `--stage`, `--title`, `--goal`, `--done-when`, `--plan`, `--resume`, `--pr`,
-`--size`, `--sensitive`, and the repeatable `--decision`, `--lesson`, `--log`.
+`--size`, `--sensitive`, `--replace`, and the repeatable `--decision`, `--lesson`,
+`--log`, `--tick`.
 
 - `set` with no option is refused.
+- `--tick <words>` ticks the box of `Done when` whose line holds these words, ignoring
+  case (a line starting, after spaces, with `- [ ]` or `- [x]`). Exactly one box must
+  hold them; when several do and exactly one holds them as whole words, that one (`C1`
+  names `C1. Menu`, not `C10. Footer`); otherwise refused, the boxes that hold them
+  listed after the reason, one line each, indented two spaces more than written and cut
+  at 120 characters. A ticked box stays ticked. `--tick` with `--done-when` is refused.
+  On real tickets, ticking one box meant rewriting the whole list, rebuilt with a shell
+  command at the risk of losing a line.
+- `--replace <words>` takes exactly one `--decision`, the new one. The one current
+  decision that holds these words, ignoring case, becomes `~~<decision>~~ (replaced)`,
+  then the new one is appended. Stop lines and decisions already replaced are not
+  current; the choice among several follows `--tick`'s rule. On real tickets, a
+  decision corrected after a review left its first version beside it, and sessions
+  edited the journal by hand so that the user would not read both at the green light.
 - `--stage`, `--size` and `--sensitive` use argparse choices: an invalid value is a usage
   error (exit 2). `closed` is not among the stage choices.
 - Going back is allowed (`review` → `code`). Passing the current stage is not a stage
@@ -302,9 +321,12 @@ Options: `--stage`, `--title`, `--goal`, `--done-when`, `--plan`, `--resume`, `-
 only when it applies:
 
 1. `<old> → <new>` on a stage change, followed by ` (+N decisions)` when decisions were added;
-2. `+N decisions` when decisions were added without a stage change;
-3. `PR <value>`;
-4. each `--log` text.
+2. `from <commit>` when the stage goes back to `code` from `acceptance` or `follow-up`
+   and the checkout is the ticket's: its `HEAD`, short, where the targeted review of the
+   change asked will start, whatever review passes run before it;
+3. `+N decisions` when decisions were added without a stage change;
+4. `PR <value>`;
+5. each `--log` text.
 
 In both forms, N = 1 is written `+1 decision`. Stop lines, added by `stop`, are not
 counted here.
@@ -326,16 +348,33 @@ Options: `--about` and `--note`. The stage is read from the journal.
 
 ### `next`
 
-Prints `current=`, `next=`, `clear_first=yes|no`. At `follow-up`, prints `next=closed`
-and `hint=run close once the PR is merged`.
+Option: `--base <branch>`, the project file's `Base branch` (a leading `origin/` is
+ignored).
+
+Prints `current=`, `next=`, `base_ref=` and `base_behind=`. At `follow-up`,
+`next=closed`, then `hint=run close once the PR is merged`.
+
+`base_ref` is the ref compared: `origin/<base>` when that ref exists, else the local
+`<base>`. `base_behind` is the number of its commits the current branch does not have
+(`git rev-list --count HEAD..<ref>`). Both are empty when `--base` is missing, when
+neither ref exists or git fails, or when the checkout given by `--cwd` is not on this
+ticket. The script never fetches (only the project file's commands reach the network):
+the skill runs `git fetch origin` first, and merges `base_ref`, the ref it was told
+about.
+
+Why: lessons of eighteen real tickets record the base branch moving during review,
+acceptance or delivery, noticed late, by chance or by the user, once after an acceptance
+made on code that was not the code delivered. A check written in three stage
+files is a sentence to forget; a figure printed at every move is not.
 
 ### `resume`
 
 The block injected by the session-start hook. Built in memory, printed in one write.
 
 Content, in order: the title line; stage, size and PR if any; the first line of `Goal`;
-the last three decisions that are not routine stops; `Resume here`; the journal's path
-with a reminder to update the journal before handing back to the user.
+the last three decisions that are neither routine stops nor replaced; `Resume here`;
+the journal's path with a reminder to update the journal before handing back to the
+user.
 
 - A routine stop is a `seen` or `explained` stop without a note. A `corrected` stop is
   always kept.
@@ -480,8 +519,7 @@ its usual form, since the version is what tells which update moved the format:
   `compactMetadata.trigger` `auto`; clears are the counted user entries whose text starts
   with `<command-name>/clear</command-name>` (Claude Code writes it at the start of the
   new session). Main sessions and subagents alike. `1 compaction`, `1 clear` in the
-  singular. The review and acceptance stages of a medium ticket clear by design: the
-  figure is read against the ticket's size.
+  singular.
 
 **Which transcripts belong to the ticket.** A ticket session always runs in the
 ticket's own linked worktree (the `/jam` router stops otherwise), so the worktree
@@ -660,12 +698,25 @@ suite on Python 3.9 and 3.13, with `ruff check`.
     2; `set` with no option exits 1; in every case the file stays byte for byte unchanged.
 14. A multi-line `--decision` is stored on one line. A `--goal`, `--plan`, `--done-when`
     or `--resume` with a `## ` line is refused.
+14b. `--tick` ticks the one box that holds its words, ignoring case, a nested one
+    included, and leaves the others; a ticked box stays ticked; words held by two boxes
+    or by none, and `--tick` with `--done-when`, are refused and change nothing; the
+    refusal's first line ends with "nothing was written", then the boxes, indented as
+    written; `C1` ticks `C1. Menu` beside `C10. Footer`, and is refused when two boxes
+    hold it as a word.
+14c. `--replace` strikes the one current decision that holds its words and appends the
+    new one; without a `--decision` or with two, on words held by a stop line only, by
+    a decision already replaced only, or by two current decisions: refused, nothing
+    changed.
 15. `--decision "Stop at framing: seen"` is refused; `--decision "Stop the cron first"`
     is accepted.
 16. `set --key 142` run from the main worktree leaves `Branch` and `Worktree` untouched.
 17. Log lines: `framing → code (+2 decisions)` for a stage change with two decisions,
     `framing → code (+1 decision)` with one, `+1 decision` for one decision alone; `--log` text appended; no log line for a title
     change alone; `set --stage <current>` writes no arrow.
+17b. Back to `code` from `acceptance` or `follow-up` writes `from <short HEAD>` after the
+    arrow (before `--log` texts), the HEAD of that moment; from `review`, to another
+    stage than `code`, or from a checkout of another branch with `--key`, it does not.
 18. An exception injected during the write (patched `os.replace`) leaves the previous
     journal intact and no temporary file behind.
 
@@ -674,15 +725,24 @@ suite on Python 3.9 and 3.13, with `ruff check`.
 19. `stop corrected` without `--note` and `stop seen --about "a (b)"` are refused;
     `stop seen --about "merge ok"` appends `Stop at <stage> (merge ok): seen` to
     `Decisions` and `stop at <stage>: seen` to `Log`.
-20. `next`: `clear_first=yes` before `review` and `acceptance`, `no` before `delivery`;
-    `no` everywhere when `Size: small`; `next=closed` at `follow-up`.
-21. `resume`: nothing without a journal; leaves out routine stops; keeps a `corrected` one;
-    never exceeds 30 lines; exits 0 outside a git repository.
+20. `next`: prints `current`, `next`, `base_ref` and `base_behind`, nothing about
+    clearing; `next=closed` and the hint at `follow-up`.
+20b. `base_behind`: `0` on a branch that has its base (`base_ref=main` without an
+    `origin`); `1` once the local base gains a commit; `origin/<base>` wins over the
+    local base when both exist, and `--base origin/main` gives the same; empty without
+    `--base`, for a base that does not exist, and from a checkout of another branch
+    with `--key`.
+21. `resume`: nothing without a journal; leaves out routine stops and replaced
+    decisions; keeps a `corrected` stop; never exceeds 30 lines; exits 0 outside a git
+    repository.
 22. `list`: header and rows; `no journal` when empty; `key` prints every field, empty ones
     included, and `main_worktree=yes` from the main worktree, `no` from a linked one.
 22b. `key --branch abc-7-x --pattern 'ABC-\d+'` from the default branch prints `key=ABC-7`
     and creates no file; `--branch 142-x` works on a detached HEAD; an invalid
     `--pattern` exits 1.
+22d. `show` prints the journal without its `Log`; `show --section Log` prints the log
+    under its title; two `--section` print those sections in the order asked; an
+    unknown title is a usage error.
 
 **Commands and close**
 

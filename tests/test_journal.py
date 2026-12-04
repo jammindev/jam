@@ -265,7 +265,8 @@ def test_14_line_separators_are_normalized(capsys, ticket):
     assert run(capsys, ticket, "set", "--goal", "a\fb\u2028c\rd")[0] == 0
     path = journal_path(capsys, ticket)
     assert "## Goal\na\nb\nc\nd\n" in path.read_text(encoding="utf-8")
-    assert run(capsys, ticket, "show")[1] == path.read_text(encoding="utf-8")
+    shown = run(capsys, ticket, "show")[1]
+    assert shown == path.read_text(encoding="utf-8").split("\n## Log\n")[0]
 
 
 def test_14_one_line_and_multi_line_values(capsys, ticket):
@@ -274,6 +275,72 @@ def test_14_one_line_and_multi_line_values(capsys, ticket):
     for option in ("--goal", "--plan", "--done-when", "--resume"):
         code, _, err = run(capsys, ticket, "set", option, "ok\n## Log\n- fake")
         assert code == 1 and "nothing was written" in err
+
+
+BOXES = ("- [ ] Columns are date and product\n  - [ ] Nested: product COLUMNS sorted\n"
+         "- [ ] A cancelled row is left out")
+
+
+def done_when(capsys, repo):
+    text = journal_path(capsys, repo).read_text(encoding="utf-8")
+    return text.split("## Done when\n", 1)[1].split("\n\n## ", 1)[0]
+
+
+def test_14b_tick(capsys, ticket):
+    run(capsys, ticket, "set", "--done-when", BOXES)
+    assert run(capsys, ticket, "set", "--tick", "cancelled ROW")[0] == 0
+    assert run(capsys, ticket, "set", "--tick", "nested")[0] == 0
+    assert run(capsys, ticket, "set", "--tick", "nested")[0] == 0  # stays ticked
+    assert done_when(capsys, ticket) == (
+        "- [ ] Columns are date and product\n  - [x] Nested: product COLUMNS sorted\n"
+        "- [x] A cancelled row is left out")
+    before = journal_path(capsys, ticket).read_bytes()
+    for args in (["--tick", "columns"], ["--tick", "absent"],
+                 ["--tick", "date", "--done-when", "- [ ] other"]):
+        code, _, err = run(capsys, ticket, "set", *args)
+        assert code == 1 and "nothing was written" in err
+        assert journal_path(capsys, ticket).read_bytes() == before
+    # The refusal says first that nothing was written, then the boxes, indented as written
+    # plus two spaces.
+    lines = run(capsys, ticket, "set", "--tick", "columns")[2].splitlines()
+    assert lines[0].endswith("nothing was written")
+    assert lines[1:] == ["  - [ ] Columns are date and product",
+                         "    - [x] Nested: product COLUMNS sorted"]
+
+
+def test_14b_tick_prefers_whole_words(capsys, ticket):
+    # Numbered criteria: "C1" is also inside "C10"; the box holding it as a word wins.
+    run(capsys, ticket, "set", "--done-when", "- [ ] C1. Menu\n- [ ] C10. Footer")
+    assert run(capsys, ticket, "set", "--tick", "c1")[0] == 0
+    assert done_when(capsys, ticket) == "- [x] C1. Menu\n- [ ] C10. Footer"
+    run(capsys, ticket, "set", "--done-when", "- [ ] Menu C1\n- [ ] Footer C1")
+    assert run(capsys, ticket, "set", "--tick", "c1")[0] == 1
+
+
+def decisions_of(capsys, repo):
+    text = journal_path(capsys, repo).read_text(encoding="utf-8")
+    return text.split("## Decisions\n", 1)[1].split("\n\n## ", 1)[0].splitlines()
+
+
+def test_14c_replace(capsys, ticket):
+    run(capsys, ticket, "set", "--decision", "Comma separator", "--decision", "Keep the header")
+    run(capsys, ticket, "stop", "corrected", "--note", "separator to discuss")
+    code, _, err = run(capsys, ticket, "set", "--replace", "COMMA",
+                       "--decision", "Semicolon separator")
+    assert code == 0, err
+    assert decisions_of(capsys, ticket) == [
+        "- ~~Comma separator~~ (replaced)", "- Keep the header",
+        "- Stop at framing: corrected, separator to discuss", "- Semicolon separator"]
+    before = journal_path(capsys, ticket).read_bytes()
+    for args in (["--replace", "header"],
+                 ["--replace", "header", "--decision", "a", "--decision", "b"],
+                 ["--replace", "to discuss", "--decision", "x"],
+                 ["--replace", "comma", "--decision", "x"],
+                 # "e" is in both current decisions (and in the stop line, not current).
+                 ["--replace", "e", "--decision", "x"]):
+        code, _, err = run(capsys, ticket, "set", *args)
+        assert code == 1 and "nothing was written" in err, args
+        assert journal_path(capsys, ticket).read_bytes() == before
 
 
 def test_15_decision_imitating_a_stop(capsys, ticket):
@@ -314,6 +381,32 @@ def test_17_log_lines(capsys, ticket):
     assert "→" not in log_lines(capsys, ticket)[-1]
 
 
+def test_17b_back_to_code_names_its_commit(capsys, ticket):
+    # The targeted review of a change asked at acceptance or follow-up starts there.
+    git(ticket, "commit", "-q", "--allow-empty", "-m", "on the ticket")
+    head = git(ticket, "rev-parse", "--short", "HEAD")
+    run(capsys, ticket, "set", "--stage", "acceptance")
+    run(capsys, ticket, "set", "--stage", "code", "--decision", "x", "--log", "asked")
+    assert log_lines(capsys, ticket)[-1].endswith(
+        f" · acceptance → code (+1 decision) · from {head} · asked")
+    run(capsys, ticket, "set", "--stage", "acceptance")
+    run(capsys, ticket, "set", "--stage", "delivery")
+    assert log_lines(capsys, ticket)[-1].endswith(" · acceptance → delivery")
+    git(ticket, "commit", "-q", "--allow-empty", "-m", "fix")
+    head = git(ticket, "rev-parse", "--short", "HEAD")
+    run(capsys, ticket, "set", "--stage", "follow-up")
+    run(capsys, ticket, "set", "--stage", "code")
+    assert log_lines(capsys, ticket)[-1].endswith(f" · follow-up → code · from {head}")
+    run(capsys, ticket, "set", "--stage", "review")
+    run(capsys, ticket, "set", "--stage", "code")
+    assert log_lines(capsys, ticket)[-1].endswith(" · review → code")
+    run(capsys, ticket, "set", "--stage", "acceptance")
+    path = journal_path(capsys, ticket)
+    git(ticket, "checkout", "-q", "main")  # not the ticket's checkout: no commit to name
+    run(capsys, ticket, "set", "--key", "142", "--stage", "code")
+    assert log_lines_of(path.read_text(encoding="utf-8"))[-1].endswith(" · acceptance → code")
+
+
 def test_18_failed_write_keeps_journal(capsys, ticket, monkeypatch):
     path = journal_path(capsys, ticket)
     before = path.read_bytes()
@@ -346,25 +439,54 @@ def next_of(capsys, repo, stage, size="medium"):
 
 def test_20_next(capsys, ticket):
     assert next_of(capsys, ticket, "code") == {
-        "current": "code", "next": "review", "clear_first": "yes"}
-    assert next_of(capsys, ticket, "review")["clear_first"] == "yes"
-    assert next_of(capsys, ticket, "acceptance")["clear_first"] == "no"
-    assert next_of(capsys, ticket, "code", "small")["clear_first"] == "no"
+        "current": "code", "next": "review", "base_ref": "", "base_behind": ""}
+    assert next_of(capsys, ticket, "review")["next"] == "acceptance"
     last = next_of(capsys, ticket, "follow-up")
+    assert list(last) == ["current", "next", "base_ref", "base_behind", "hint"]
     assert last["next"] == "closed" and "close" in last["hint"]
+
+
+def behind(capsys, repo, *args):
+    return fields(run(capsys, repo, "next", *args)[1])["base_behind"]
+
+
+def test_20b_base_behind(tmp_path, capsys, ticket):
+    assert behind(capsys, ticket, "--base", "main") == "0"
+    assert fields(run(capsys, ticket, "next", "--base", "main")[1])["base_ref"] == "main"
+    git(ticket, "commit", "-q", "--allow-empty", "-m", "on the ticket")
+    assert behind(capsys, ticket, "--base", "main") == "0"
+    # The base gains a commit the ticket branch does not have.
+    git(ticket, "checkout", "-q", "main")
+    git(ticket, "commit", "-q", "--allow-empty", "-m", "on main")
+    git(ticket, "checkout", "-q", "142-export")
+    assert behind(capsys, ticket, "--base", "main") == "1"
+    # origin/main, as the last fetch left it, wins over the local main.
+    git(ticket, "checkout", "-q", "main")
+    git(ticket, "commit", "-q", "--allow-empty", "-m", "fetched")
+    git(ticket, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(ticket, "reset", "-q", "--hard", "HEAD~2")
+    git(ticket, "checkout", "-q", "142-export")
+    assert behind(capsys, ticket, "--base", "main") == "2"
+    out = fields(run(capsys, ticket, "next", "--base", "origin/main")[1])
+    assert out["base_ref"] == "origin/main" and out["base_behind"] == "2"
+    assert behind(capsys, ticket) == ""
+    assert behind(capsys, ticket, "--base", "nope") == ""
+    git(ticket, "checkout", "-q", "main")
+    assert behind(capsys, ticket, "--key", "142", "--base", "main") == ""
 
 
 def test_21_resume(tmp_path, capsys, ticket):
     other = make_repo(tmp_path / "other", branch="7-x")
     assert run(capsys, other, "resume") == (0, "", "")
-    run(capsys, ticket, "set", "--decision", "Semicolon separator")
+    run(capsys, ticket, "set", "--decision", "Comma separator")
+    run(capsys, ticket, "set", "--replace", "comma", "--decision", "Semicolon separator")
     run(capsys, ticket, "stop", "seen")
     run(capsys, ticket, "stop", "corrected", "--note", "add the reason column")
     run(capsys, ticket, "set", "--resume", "\n".join(f"step {i}" for i in range(60)))
     code, out, _ = run(capsys, ticket, "resume")
     assert code == 0 and out.startswith("# 142 · Export")
     assert "Semicolon separator" in out and "add the reason column" in out
-    assert "Stop at framing: seen" not in out
+    assert "Stop at framing: seen" not in out and "Comma" not in out
     assert len(out.splitlines()) <= 30 and "…" in out
     outside = tmp_path / "plain"
     outside.mkdir()
@@ -386,6 +508,19 @@ def test_22_list_and_key(tmp_path, capsys, ticket):
                                  "journal", "exists", "archived", "project_files",
                                  "reports"]
     assert fields(out)["branch"] == "" and fields(out)["project_files"] == ""
+
+
+def test_22d_show_leaves_the_log_out(capsys, ticket):
+    run(capsys, ticket, "set", "--stage", "code", "--log", "tests green")
+    shown = run(capsys, ticket, "show")[1]
+    assert "## Resume here" in shown and "## Lessons" in shown
+    assert "## Log" not in shown and "tests green" not in shown
+    log = run(capsys, ticket, "show", "--section", "Log")[1].splitlines()
+    assert log[0] == "## Log" and log[1:] == log_lines(capsys, ticket)
+    assert log[-1].endswith("tests green")
+    parts = run(capsys, ticket, "show", "--section", "Done when", "--section", "Goal")[1]
+    assert parts == "## Done when\n- [ ] columns\n\n## Goal\nDownload the orders as CSV\n"
+    assert run(capsys, ticket, "show", "--section", "Nope")[0] == 2
 
 
 def test_22c_key_tells_the_main_worktree(tmp_path, capsys):
@@ -491,7 +626,7 @@ def test_24c_close_refuses_an_unticked_criterion(capsys, ticket):
     code, _, err = run(capsys, ticket, "close")
     assert code == 1 and "nothing was written" in err
     assert "- [ ] cancelled rows left out" in err and "- [ ] totals" in err
-    assert "columns" not in err and "--force" in err
+    assert "columns" not in err and "--force" in err and "--tick" in err
     assert path.read_bytes() == before
     assert run(capsys, ticket, "close", "--force")[0] == 0  # the user's decision
 
@@ -1029,7 +1164,8 @@ def test_31_second_close_after_a_failed_move(capsys, ticket, monkeypatch):
     path = journal_path(capsys, ticket)
     active = path.read_text(encoding="utf-8")
     # The active journal left at `closed` carries its stats; show and resume read it.
-    assert "## Stats" in active and run(capsys, ticket, "show")[1] == active
+    shown = run(capsys, ticket, "show")[1]
+    assert "## Stats" in active and shown == active.split("\n## Log\n")[0]
     assert run(capsys, ticket, "resume")[1].startswith("# 142 · Export")
     assert journal.load(path).sections["Lessons"] == ""
     assert lessons_file_lines() == []  # written only once the archive exists

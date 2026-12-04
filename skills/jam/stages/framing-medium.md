@@ -13,7 +13,8 @@ run step 1, read the ticket again with `Read a ticket`, then go on from the step
 `Resume here` names. A `framing-review-*.md` already in `reports=` means the three
 passes ran: read the highest one instead of running them again; each report of the
 angle `changes` is a targeted pass already made (step 6). At step 8, a `Stop at framing`
-line already `seen` or `explained` means the green light was given: move on.
+line already `seen` or `explained`, or `corrected` with a note ending in
+`; go-ahead given`, means the green light was given: move on.
 
 1. Start the project file's `Tests` on the untouched branch in the background: a base
    suite can outlast a foreground command.
@@ -73,6 +74,8 @@ line already `seen` or `explained` means the green light was given: move on.
      That is the go-ahead to write code;
    - something to change: `JOURNAL stop corrected --note "<what changes>"`, apply it
      with `JOURNAL set`, show the changed lines, and ask again; the framing reviewer
-     does not run again.
+     does not run again. When the same answer gave the go-ahead with the change
+     ("change this, then go"), end the note with `; go-ahead given` and do not ask
+     again: apply it, show the changed lines, and that is the go-ahead to write code.
 
 Then move on, as the skill says.

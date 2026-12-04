@@ -11,19 +11,24 @@ window, no turn is left to do it.
   forge CLI (`gh pr checks <PR> --watch`, `glab ci status --live`), and tell the user
   their result when they finish; no check reported yet: try again a minute later. When
   resumed or asked: show the checks again. A failing check is fixed on the branch,
-  pushed with the user's agreement, and watched again.
+  pushed with the user's agreement, and watched again. No checks to watch (no forge,
+  no CI configured): say so in one line and go on.
 - A human reviewer asks for a change: record it with
-  `JOURNAL set --decision "<request> (to settle)"`, then `JOURNAL set --stage code` and
-  read `code.md`. The flow comes back through review, acceptance and delivery, which
-  then only pushes.
-- Once the PR can be merged (checks green, required approvals given), offer to merge,
-  in one question: the way the project's
-  instructions say, else the forge CLI's merge command with the method its recent PRs
-  used. The user merges, or agrees and the session merges. Once merged, and before
-  closing, one pass on the journal; follow-up teaches things too (a red CI, a merge
-  order changed):
-  1. Tick each box of `Done when` whose proof holds now, with `JOURNAL set --done-when`
-     (the whole list). A box that cannot be ticked: say so. If the user decides to
+  `JOURNAL set --decision "Asked by a reviewer: <request>"`, then
+  `JOURNAL set --stage code` and read `code.md`. The flow comes back through review,
+  acceptance and delivery, which then only pushes.
+- Once the PR can be merged (checks green, required approvals given), offer to merge, in
+  one question: the way the project's instructions say, else the forge CLI's merge
+  command with the method its recent PRs used. Right before the merge, run
+  `git fetch origin` and `JOURNAL next --base <the project file's Base branch>`:
+  `base_behind` above 0, bring the base in as the skill's "Move on" says, push with the
+  user's agreement (showing what a pass on conflicts found), watch the checks again, and
+  check again, until `base_behind` is 0. The user merges, or agrees and the session
+  merges. Once merged, and before closing, one pass on the journal; follow-up teaches
+  things too (a red CI, a merge order changed):
+  1. Tick each box of `Done when` whose proof holds now, with
+     `JOURNAL set --tick "<words of the criterion>"`. A box that cannot be ticked: say
+     so. If the user decides to
      close anyway, record why with `JOURNAL set --decision "…"`; at the close below,
      add `--force` and the box as a `--pending`.
   2. Record the decisions taken since delivery with `JOURNAL set --decision "…"`, and a

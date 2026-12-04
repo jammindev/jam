@@ -5,7 +5,7 @@ the command the `jam` skill defines.
 
 ## Steps
 
-1. **Prerequisites**: `git` 2.31+, `python3` 3.9+, a git repository; else stop and say
+1. **Prerequisites**: `git` 2.36+, `python3` 3.9+, a git repository; else stop and say
    what is missing. A project file already exists: this run updates the fields it
    detects and keeps everything else as it is (`Review: project checks`,
    `Stage command`, lines added by hand); step 4 shows what changes.

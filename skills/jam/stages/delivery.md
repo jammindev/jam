@@ -9,7 +9,12 @@ window, no turn is left to do it.
 
 The journal already has a PR (`JOURNAL show`, field `PR`): skip step 3, push only.
 
-1. Ask the user once, for the push and, if there is none yet, the PR.
+1. Ask the user once, for the push and, if there is none yet, the PR. Their answer at
+   acceptance, seen in this conversation, may already have agreed to them ("then
+   deliver", "then push and open the PR"): that is the agreement, unless conflicts with
+   the base were resolved since (the skill's "Move on"): then ask, with what the pass on
+   them found (its report in `reports=`). A session resumed since asks. The user's own
+   settings may still ask before each push.
 2. Push: `git push -u origin <branch>`.
 3. Open the PR with the project file's `Open a PR` command, adding a
    title and a body: `--title "…" --body-file -` with the body on stdin for `gh`,
